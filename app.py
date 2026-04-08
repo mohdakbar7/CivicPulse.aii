@@ -318,37 +318,50 @@ def serve_js() -> Any:
     return send_from_directory(APP_DIR, "app.js")
 
 
-@app.get("/styles.css")
-def serve_css() -> Any:
-    return send_from_directory(APP_DIR, "styles.css")
+CURRENT_ENV = GrievanceEnvironment()
+CURRENT_OBS = None
 
 @app.route("/reset", methods=["POST"])
 def reset_env():
-    data = request.get_json(silent=True) or {}
+    global CURRENT_ENV, CURRENT_OBS
 
+    data = request.get_json(silent=True) or {}
     complaint = str(data.get("complaint", "")).strip()
     task_id = str(data.get("task_id", "")).strip() or None
 
     if not complaint:
         complaint = "No water supply in my area since morning."
 
-    env = GrievanceEnvironment()
-    observation = env.reset(complaint, task_id=task_id)
+    CURRENT_ENV = GrievanceEnvironment()
+    CURRENT_OBS = CURRENT_ENV.reset(complaint, task_id=task_id)
 
-    return jsonify(observation.model_dump())
+    return jsonify({
+        "observation": CURRENT_OBS.model_dump()
+    })
+
 
 @app.route("/step", methods=["POST"])
 def step_env():
-    data = request.get_json(silent=True) or {}
-    action = data.get("action", {})
+    global CURRENT_ENV
 
-    observation, reward, done, info = env.step(action)
+    data = request.get_json(silent=True) or {}
+    action_data = data.get("action", {}) or {}
+
+    action = Action(**action_data)
+    observation, reward, done, info = CURRENT_ENV.step(action)
 
     return jsonify({
-        "state": observation.model_dump(),
-        "reward": reward,
-        "done": done
+        "observation": observation.model_dump(),
+        "reward": reward.model_dump(),
+        "done": done,
+        "info": info
     })
+
+
+@app.route("/state", methods=["GET"])
+def get_state():
+    global CURRENT_ENV
+    return jsonify(CURRENT_ENV.state())
 
 @app.route("/analyze", methods=["POST","OPTIONS"])
 def analyze() -> Any:
@@ -429,4 +442,4 @@ def analyze() -> Any:
     
 
 if __name__ == "__main__":
-    app.run(debug=True, port=7860)
+    app.run(host="0.0.0.0", port=7860)
